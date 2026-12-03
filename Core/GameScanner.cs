@@ -21,16 +21,50 @@ namespace Overcapped_Optimizer.Core
             "ueprereq", "prereq", "unitycrashhandler", "cleanup", "updater", "installer",
             "eaanticheat", "eadesktop", "eabackground", "ealauncher", "origin",
             "battle.net", "blizzarderror", "agent.exe", "galaxyclient", "gog",
-            "gamelaunchhelper", "activationui", "touchup", "support", "benchmark"
+            "gamelaunchhelper", "activationui", "touchup", "support", "benchmark",
+            "ubisoftconnect", "uplay", "upc.exe"
         };
 
         private static readonly string[] IgnoredLauncherAppNames =
         {
             "battle.net", "blizzard battle.net", "ea app", "origin", "ea anticheat",
-            "ea javelin", "punkbuster", "gog galaxy", "epic games launcher", "steam"
+            "ea javelin", "punkbuster", "gog galaxy", "epic games launcher", "steam",
+            "ubisoft connect", "uplay"
         };
 
         private static readonly string[] ConfigExtensions = { ".ini", ".cfg", ".json", ".xml" };
+
+        private static readonly Dictionary<string, string> BattleNetProductMap = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["pro"] = "Pro",
+            ["fenris"] = "Fen",
+            ["fen"] = "Fen",
+            ["wow"] = "WoW",
+            ["wow_classic"] = "WoWC",
+            ["wowc"] = "WoWC",
+            ["wow_classic_era"] = "WoW_classic_era",
+            ["osi"] = "OSI",
+            ["d3"] = "D3",
+            ["diablo3"] = "D3",
+            ["s2"] = "S2",
+            ["s1"] = "S1",
+            ["hero"] = "Hero",
+            ["heroes"] = "Hero",
+            ["w3"] = "W3",
+            ["wtcg"] = "WTCG",
+            ["hs"] = "WTCG",
+            ["auks"] = "AUKS",
+            ["fore"] = "FORE",
+            ["lazr"] = "LAZR",
+            ["zeus"] = "ZEUS",
+            ["vipr"] = "VIPR",
+            ["odin"] = "ODIN",
+            ["spot"] = "SPOT",
+            ["rtro"] = "RTRO",
+            ["wlby"] = "WLBY",
+            ["anbs"] = "ANBS",
+            ["gry"] = "GRY"
+        };
 
         public static List<GameProfile> ScanAllInstalledGames()
         {
@@ -41,6 +75,7 @@ namespace Overcapped_Optimizer.Core
             discovered.AddRange(ScanXboxGames());
             discovered.AddRange(ScanBattleNetGames());
             discovered.AddRange(ScanEaAppGames());
+            discovered.AddRange(ScanUbisoftGames());
 
             return discovered
                 .Where(g => !string.IsNullOrWhiteSpace(g.InstallDirectory) && !string.IsNullOrWhiteSpace(g.ExecutableName))
@@ -154,8 +189,9 @@ namespace Overcapped_Optimizer.Core
                     string? launchExe = !string.IsNullOrWhiteSpace(launchRel)
                         ? Path.Combine(installDir, launchRel)
                         : null;
-                    string? appName = root.TryGetProperty("AppName", out JsonElement app) ? app.GetString() : null;
-                    results.Add(BuildGameProfile(name, installDir, GameLauncherSource.Epic, launchExe, appName));
+
+                    string? epicLaunchId = BuildEpicLaunchId(root);
+                    results.Add(BuildGameProfile(name, installDir, GameLauncherSource.Epic, launchExe, epicLaunchId));
                 }
                 catch (Exception ex)
                 {
@@ -164,6 +200,22 @@ namespace Overcapped_Optimizer.Core
             }
 
             return results;
+        }
+
+        private static string? BuildEpicLaunchId(JsonElement root)
+        {
+            string? catalogNs = root.TryGetProperty("CatalogNamespace", out JsonElement ns) ? ns.GetString() : null;
+            string? catalogItem = root.TryGetProperty("CatalogItemId", out JsonElement item) ? item.GetString() : null;
+            string? appName = root.TryGetProperty("AppName", out JsonElement app) ? app.GetString() : null;
+
+            if (!string.IsNullOrWhiteSpace(catalogNs) &&
+                !string.IsNullOrWhiteSpace(catalogItem) &&
+                !string.IsNullOrWhiteSpace(appName))
+            {
+                return $"{catalogNs}:{catalogItem}:{appName}";
+            }
+
+            return appName;
         }
 
         private static List<GameProfile> ScanGogGames()
@@ -195,6 +247,7 @@ namespace Overcapped_Optimizer.Core
                             string? name = (gameKey.GetValue("gameName") ?? gameKey.GetValue("GAMENAME")) as string;
                             string? installDir = (gameKey.GetValue("path") ?? gameKey.GetValue("PATH")) as string;
                             string? exePath = (gameKey.GetValue("exe") ?? gameKey.GetValue("EXE")) as string;
+                            string? gameId = (gameKey.GetValue("gameID") ?? gameKey.GetValue("gameId") ?? subName)?.ToString();
 
                             if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(installDir) || !Directory.Exists(installDir))
                                 continue;
@@ -202,7 +255,7 @@ namespace Overcapped_Optimizer.Core
                             if (!string.IsNullOrWhiteSpace(exePath) && !Path.IsPathRooted(exePath))
                                 exePath = Path.Combine(installDir, exePath);
 
-                            results.Add(BuildGameProfile(name.Trim(), installDir.TrimEnd('\\'), GameLauncherSource.Gog, exePath));
+                            results.Add(BuildGameProfile(name.Trim(), installDir.TrimEnd('\\'), GameLauncherSource.Gog, exePath, gameId?.Trim()));
                         }
                         catch (Exception ex)
                         {
@@ -304,7 +357,8 @@ namespace Overcapped_Optimizer.Core
                                 catch { }
                             }
 
-                            var profile = BuildGameProfile(displayName, contentDir, GameLauncherSource.Xbox, explicitExe);
+                            string? aumid = TryResolveXboxAumid(contentDir);
+                            var profile = BuildGameProfile(displayName, contentDir, GameLauncherSource.Xbox, explicitExe, aumid);
                             if (!string.IsNullOrWhiteSpace(profile.ExecutablePath))
                                 results.Add(profile);
                         }
@@ -359,7 +413,8 @@ namespace Overcapped_Optimizer.Core
 
                             if (IsIgnoredLauncherApp(name)) continue;
 
-                            var profile = BuildGameProfile(name.Trim(), installDir.TrimEnd('\\'), GameLauncherSource.BattleNet, null);
+                            string? productCode = TryResolveBattleNetCode(installDir, name.Trim(), uninstallStr);
+                            var profile = BuildGameProfile(name.Trim(), installDir.TrimEnd('\\'), GameLauncherSource.BattleNet, null, productCode);
                             if (!string.IsNullOrWhiteSpace(profile.ExecutablePath))
                                 results.Add(profile);
                         }
@@ -411,7 +466,9 @@ namespace Overcapped_Optimizer.Core
                             string name = (gameKey.GetValue("DisplayName") as string)?.Trim() ?? subName.Trim();
                             if (IsIgnoredLauncherApp(name)) continue;
 
-                            var profile = BuildGameProfile(name, installDir.TrimEnd('\\'), GameLauncherSource.EaApp, null);
+                            string cleanDir = installDir.TrimEnd('\\');
+                            string? offerIds = TryResolveEaOfferIds(cleanDir);
+                            var profile = BuildGameProfile(name, cleanDir, GameLauncherSource.EaApp, null, offerIds);
                             if (!string.IsNullOrWhiteSpace(profile.ExecutablePath))
                                 results.Add(profile);
                         }
@@ -460,7 +517,9 @@ namespace Overcapped_Optimizer.Core
 
                             if (IsIgnoredLauncherApp(name)) continue;
 
-                            var profile = BuildGameProfile(name.Trim(), installDir.TrimEnd('\\'), GameLauncherSource.EaApp, null);
+                            string cleanDir = installDir.TrimEnd('\\');
+                            string? offerIds = TryResolveEaOfferIds(cleanDir);
+                            var profile = BuildGameProfile(name.Trim(), cleanDir, GameLauncherSource.EaApp, null, offerIds);
                             if (!string.IsNullOrWhiteSpace(profile.ExecutablePath))
                                 results.Add(profile);
                         }
@@ -477,6 +536,79 @@ namespace Overcapped_Optimizer.Core
             }
 
             return results;
+        }
+
+        private static List<GameProfile> ScanUbisoftGames()
+        {
+            var results = new List<GameProfile>();
+            string[] ubisoftRoots =
+            {
+                @"SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs",
+                @"SOFTWARE\Ubisoft\Launcher\Installs"
+            };
+
+            foreach (string rootPath in ubisoftRoots)
+            {
+                try
+                {
+                    using RegistryKey? ubiRoot = Registry.LocalMachine.OpenSubKey(rootPath);
+                    if (ubiRoot == null) continue;
+
+                    foreach (string gameId in ubiRoot.GetSubKeyNames())
+                    {
+                        try
+                        {
+                            using RegistryKey? gameKey = ubiRoot.OpenSubKey(gameId);
+                            if (gameKey == null) continue;
+
+                            string? rawDir = gameKey.GetValue("InstallDir") as string;
+                            if (string.IsNullOrWhiteSpace(rawDir)) continue;
+
+                            string installDir = rawDir.Replace('/', '\\').TrimEnd('\\');
+                            if (!Directory.Exists(installDir)) continue;
+
+                            string name = ResolveUbisoftDisplayName(gameId) ?? Path.GetFileName(installDir);
+                            if (string.IsNullOrWhiteSpace(name) || IsIgnoredLauncherApp(name)) continue;
+
+                            var profile = BuildGameProfile(name.Trim(), installDir, GameLauncherSource.Ubisoft, null, gameId.Trim());
+                            if (!string.IsNullOrWhiteSpace(profile.ExecutablePath))
+                                results.Add(profile);
+                        }
+                        catch (Exception ex)
+                        {
+                            ExceptionHandler.LogError(ex);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    ExceptionHandler.LogError(ex);
+                }
+            }
+
+            return results;
+        }
+
+        private static string? ResolveUbisoftDisplayName(string gameId)
+        {
+            string[] uninstallPaths =
+            {
+                $@"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Uplay Install {gameId}",
+                $@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uplay Install {gameId}"
+            };
+
+            foreach (string path in uninstallPaths)
+            {
+                try
+                {
+                    using RegistryKey? key = Registry.LocalMachine.OpenSubKey(path);
+                    if (key?.GetValue("DisplayName") is string dn && !string.IsNullOrWhiteSpace(dn))
+                        return dn.Trim();
+                }
+                catch { }
+            }
+
+            return null;
         }
 
         private static bool IsIgnoredLauncherApp(string name)
@@ -783,6 +915,72 @@ namespace Overcapped_Optimizer.Core
             return null;
         }
 
+        public static string? GetGogGalaxyExePath()
+        {
+            string[] paths =
+            {
+                @"SOFTWARE\WOW6432Node\GOG.com\GalaxyClient\paths",
+                @"SOFTWARE\GOG.com\GalaxyClient\paths"
+            };
+
+            foreach (string regPath in paths)
+            {
+                try
+                {
+                    using RegistryKey? key = Registry.LocalMachine.OpenSubKey(regPath);
+                    if (key?.GetValue("client") is string dir && !string.IsNullOrWhiteSpace(dir))
+                    {
+                        string exe = Path.Combine(dir, "GalaxyClient.exe");
+                        if (File.Exists(exe)) return exe;
+                    }
+                }
+                catch { }
+            }
+
+            string fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "GOG Galaxy", "GalaxyClient.exe");
+            return File.Exists(fallback) ? fallback : null;
+        }
+
+        public static string? GetBattleNetExePath()
+        {
+            string[] uninstallPaths =
+            {
+                @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Battle.net",
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Battle.net"
+            };
+
+            foreach (string regPath in uninstallPaths)
+            {
+                try
+                {
+                    using RegistryKey? key = Registry.LocalMachine.OpenSubKey(regPath);
+                    if (key?.GetValue("InstallLocation") is string dir && !string.IsNullOrWhiteSpace(dir))
+                    {
+                        string exe = Path.Combine(dir, "Battle.net.exe");
+                        if (File.Exists(exe)) return exe;
+                    }
+                }
+                catch { }
+            }
+
+            string fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Battle.net", "Battle.net.exe");
+            return File.Exists(fallback) ? fallback : null;
+        }
+
+        public static bool IsUriProtocolRegistered(string scheme)
+        {
+            if (string.IsNullOrWhiteSpace(scheme)) return false;
+            try
+            {
+                using RegistryKey? key = Registry.ClassesRoot.OpenSubKey(scheme);
+                return key != null;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static string MatchVdfValue(string content, string key)
         {
             Match m = Regex.Match(content, $"\"{Regex.Escape(key)}\"\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase);
@@ -811,6 +1009,226 @@ namespace Overcapped_Optimizer.Core
                         string appId = MatchVdfValue(acf, "appid");
                         if (!string.IsNullOrWhiteSpace(appId)) return appId;
                     }
+                }
+            }
+            catch { }
+
+            return null;
+        }
+
+        public static string? TryResolveEpicAppId(string installDir)
+        {
+            if (string.IsNullOrWhiteSpace(installDir)) return null;
+
+            try
+            {
+                string target = installDir.TrimEnd('\\', '/');
+                string manifestsDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                    "Epic", "EpicGamesLauncher", "Data", "Manifests");
+
+                if (!Directory.Exists(manifestsDir)) return null;
+
+                foreach (string itemFile in Directory.GetFiles(manifestsDir, "*.item"))
+                {
+                    using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(itemFile));
+                    JsonElement root = doc.RootElement;
+                    string? loc = root.TryGetProperty("InstallLocation", out JsonElement l) ? l.GetString() : null;
+                    if (!string.IsNullOrWhiteSpace(loc) &&
+                        loc.TrimEnd('\\', '/').Equals(target, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return BuildEpicLaunchId(root);
+                    }
+                }
+            }
+            catch { }
+
+            return null;
+        }
+
+        public static string? TryResolveEaOfferIds(string installDir)
+        {
+            if (string.IsNullOrWhiteSpace(installDir) || !Directory.Exists(installDir)) return null;
+
+            try
+            {
+                string xmlPath = Path.Combine(installDir, "__Installer", "installerdata.xml");
+                if (!File.Exists(xmlPath)) return null;
+
+                XDocument doc = XDocument.Load(xmlPath);
+                var ids = doc.Descendants()
+                    .Where(e => e.Name.LocalName.Equals("contentID", StringComparison.OrdinalIgnoreCase))
+                    .Select(e => e.Value?.Trim())
+                    .Where(v => !string.IsNullOrWhiteSpace(v))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                if (ids.Count > 0)
+                    return string.Join(",", ids);
+            }
+            catch { }
+
+            return null;
+        }
+
+        public static string? TryResolveGogGameId(string installDir)
+        {
+            if (string.IsNullOrWhiteSpace(installDir) || !Directory.Exists(installDir)) return null;
+
+            try
+            {
+                foreach (string infoFile in Directory.GetFiles(installDir, "goggame-*.info"))
+                {
+                    using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(infoFile));
+                    if (doc.RootElement.TryGetProperty("gameId", out JsonElement idEl))
+                    {
+                        string? id = idEl.ValueKind == JsonValueKind.String ? idEl.GetString() : idEl.ToString();
+                        if (!string.IsNullOrWhiteSpace(id)) return id.Trim();
+                    }
+                }
+            }
+            catch { }
+
+            return null;
+        }
+
+        public static string? TryResolveBattleNetCode(string installDir, string? gameName = null, string? uninstallString = null)
+        {
+            if (!string.IsNullOrWhiteSpace(uninstallString))
+            {
+                Match uidMatch = Regex.Match(uninstallString, @"--uid=([A-Za-z0-9_\-]+)", RegexOptions.IgnoreCase);
+                if (uidMatch.Success)
+                {
+                    string uid = uidMatch.Groups[1].Value.Trim();
+                    if (BattleNetProductMap.TryGetValue(uid, out string? mapped))
+                        return mapped;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(installDir) && Directory.Exists(installDir))
+            {
+                try
+                {
+                    string buildInfo = Path.Combine(installDir, ".build.info");
+                    if (!File.Exists(buildInfo))
+                    {
+                        DirectoryInfo? parent = Directory.GetParent(installDir.TrimEnd('\\', '/'));
+                        if (parent != null)
+                        {
+                            string parentBuildInfo = Path.Combine(parent.FullName, ".build.info");
+                            if (File.Exists(parentBuildInfo)) buildInfo = parentBuildInfo;
+                        }
+                    }
+
+                    if (File.Exists(buildInfo))
+                    {
+                        string[] lines = File.ReadAllLines(buildInfo);
+                        if (lines.Length >= 2)
+                        {
+                            string[] headers = lines[0].Split('|');
+                            int prodCol = Array.FindIndex(headers, h => h.StartsWith("Product!", StringComparison.OrdinalIgnoreCase));
+                            if (prodCol >= 0)
+                            {
+                                for (int i = 1; i < lines.Length; i++)
+                                {
+                                    string[] cols = lines[i].Split('|');
+                                    if (prodCol < cols.Length)
+                                    {
+                                        string token = cols[prodCol].Trim();
+                                        if (BattleNetProductMap.TryGetValue(token, out string? mapped))
+                                            return mapped;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            if (!string.IsNullOrWhiteSpace(gameName))
+            {
+                string n = gameName.ToLowerInvariant();
+                if (n.Contains("overwatch")) return "Pro";
+                if (n.Contains("diablo iv") || n.Contains("diablo 4")) return "Fen";
+                if (n.Contains("diablo ii")) return "OSI";
+                if (n.Contains("diablo iii") || n.Contains("diablo 3")) return "D3";
+                if (n.Contains("world of warcraft") && n.Contains("classic")) return "WoWC";
+                if (n.Contains("world of warcraft")) return "WoW";
+                if (n.Contains("hearthstone")) return "WTCG";
+                if (n.Contains("starcraft ii")) return "S2";
+                if (n.Contains("starcraft")) return "S1";
+                if (n.Contains("heroes of the storm")) return "Hero";
+                if (n.Contains("warcraft iii")) return "W3";
+                if (n.Contains("call of duty")) return "AUKS";
+            }
+
+            return null;
+        }
+
+        public static string? TryResolveXboxAumid(string installDir)
+        {
+            if (string.IsNullOrWhiteSpace(installDir) || !Directory.Exists(installDir)) return null;
+
+            try
+            {
+                string configPath = Path.Combine(installDir, "MicrosoftGame.config");
+                if (!File.Exists(configPath))
+                {
+                    DirectoryInfo? parent = Directory.GetParent(installDir.TrimEnd('\\', '/'));
+                    if (parent != null)
+                        configPath = Path.Combine(parent.FullName, "MicrosoftGame.config");
+                }
+
+                if (!File.Exists(configPath)) return null;
+
+                XDocument xml = XDocument.Load(configPath);
+                string? identityName = xml.Descendants("Identity")
+                    .Select(x => (string?)x.Attribute("Name"))
+                    .FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+
+                if (string.IsNullOrWhiteSpace(identityName)) return null;
+
+                string? appId = xml.Descendants("Executable")
+                    .Select(x => (string?)x.Attribute("Id"))
+                    .FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+
+                if (string.IsNullOrWhiteSpace(appId))
+                {
+                    string appxPath = Path.Combine(installDir, "AppxManifest.xml");
+                    if (File.Exists(appxPath))
+                    {
+                        try
+                        {
+                            XDocument appx = XDocument.Load(appxPath);
+                            appId = appx.Descendants()
+                                .Where(x => x.Name.LocalName.Equals("Application", StringComparison.OrdinalIgnoreCase))
+                                .Select(x => (string?)x.Attribute("Id"))
+                                .FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+                        }
+                        catch { }
+                    }
+                }
+
+                appId = string.IsNullOrWhiteSpace(appId) ? "Game" : appId.Trim();
+
+                using RegistryKey? pkgRoot = Registry.CurrentUser.OpenSubKey(
+                    @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages");
+
+                if (pkgRoot == null) return null;
+
+                string prefix = identityName.Trim() + "_";
+                foreach (string subName in pkgRoot.GetSubKeyNames())
+                {
+                    if (!subName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    int lastUnderscore = subName.LastIndexOf('_');
+                    if (lastUnderscore <= 0 || lastUnderscore >= subName.Length - 1)
+                        continue;
+
+                    string publisherId = subName[(lastUnderscore + 1)..];
+                    return $"{identityName.Trim()}_{publisherId}!{appId}";
                 }
             }
             catch { }

@@ -66,6 +66,7 @@ namespace Overcapped_Optimizer.Core
         public static string DataDirectory { get; } = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Overcapped Optimizer");
+        public static string CoversDirectory { get; } = Path.Combine(DataDirectory, "Covers");
 
         public static string SettingsFilePath { get; } = Path.Combine(DataDirectory, "settings.json");
         public static string PacksDirectory { get; } = Path.Combine(DataDirectory, "Profiles");

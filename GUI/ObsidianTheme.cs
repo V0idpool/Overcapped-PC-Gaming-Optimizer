@@ -1,6 +1,8 @@
 ﻿#pragma warning disable WFO1000
 #nullable enable
 
+using Overcapped_Optimizer.Helpers;
+using Overcapped_Optimizer.Models;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -10,7 +12,6 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
-using Overcapped_Optimizer.Helpers;
 
 namespace Overcapped_Optimizer.GUI
 {
@@ -1446,6 +1447,231 @@ namespace Overcapped_Optimizer.GUI
         {
             using Pen p = new(ROPalette.BorderSubtle, 1f);
             e.Graphics.DrawLine(p, 0, Height / 2, Width, Height / 2);
+        }
+    }
+
+    public class GameTileCard : Control
+    {
+        private readonly Image? _artwork;
+        private readonly bool _isCoverArt;
+        private bool _hovered;
+        private bool _selected;
+
+        public GameProfile Game { get; }
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)]
+        public bool Selected
+        {
+            get => _selected;
+            set
+            {
+                if (_selected == value) return;
+                _selected = value;
+                Invalidate();
+            }
+        }
+
+        public GameTileCard(GameProfile game, Image? artwork, bool isCoverArt)
+        {
+            Game = game;
+            _artwork = artwork;
+            _isCoverArt = isCoverArt;
+
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
+                     ControlStyles.SupportsTransparentBackColor, true);
+
+            Size = new Size(156, 212);
+            Cursor = Cursors.Hand;
+            BackColor = Color.Transparent;
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            _hovered = true;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _hovered = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            Rectangle cardRect = new(0, 0, Width - 1, Height - 1);
+            using GraphicsPath cardPath = ThemeModule.GetResponsiveRoundedPath(cardRect, 8);
+
+            using (SolidBrush bg = new(_hovered ? ROPalette.SurfaceHover : ROPalette.SurfaceCard))
+                g.FillPath(bg, cardPath);
+
+            Rectangle artRect = new(6, 6, Width - 12, 146);
+            using GraphicsPath artPath = ThemeModule.GetResponsiveRoundedPath(artRect, 6);
+
+            GraphicsState state = g.Save();
+            g.SetClip(artPath);
+
+            Rectangle artBgBrushRect = new(artRect.X, artRect.Y - 1, artRect.Width, artRect.Height + 2);
+            using (LinearGradientBrush artBg = new(artBgBrushRect, Color.FromArgb(24, 24, 34), Color.FromArgb(12, 12, 18), LinearGradientMode.Vertical))
+            {
+                artBg.WrapMode = WrapMode.TileFlipXY;
+                g.FillRectangle(artBg, artRect);
+            }
+
+            if (_artwork != null)
+            {
+                if (_isCoverArt)
+                {
+                    DrawImageSmartFit(g, _artwork, artRect);
+                }
+                else
+                {
+                    int iconSize = 56;
+                    Rectangle iconRect = new(
+                        artRect.X + (artRect.Width - iconSize) / 2,
+                        artRect.Y + (artRect.Height - iconSize) / 2,
+                        iconSize,
+                        iconSize);
+                    g.DrawImage(_artwork, iconRect);
+                }
+            }
+            else
+            {
+                string initials = GetInitials(Game.Name);
+                using Font initFont = new("Segoe UI", 22F, FontStyle.Bold);
+                TextRenderer.DrawText(g, initials, initFont, artRect, ROPalette.TextMuted,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            }
+
+            Rectangle fadeRect = new(artRect.X, artRect.Bottom - 36, artRect.Width, 36);
+            Rectangle fadeBrushRect = new(fadeRect.X, fadeRect.Y - 1, fadeRect.Width, fadeRect.Height + 2);
+            using (LinearGradientBrush fade = new(fadeBrushRect, Color.FromArgb(0, 12, 12, 18), Color.FromArgb(175, 12, 12, 18), LinearGradientMode.Vertical))
+            {
+                fade.WrapMode = WrapMode.TileFlipXY;
+                g.FillRectangle(fade, fadeRect);
+            }
+
+            string badge = GameCollectionDlg.FormatLauncherName(Game.Launcher).ToUpperInvariant();
+            using Font badgeFont = new("Segoe UI", 7F, FontStyle.Bold);
+            Size badgeSz = TextRenderer.MeasureText(badge, badgeFont);
+            Rectangle badgeRect = new(artRect.X + 6, artRect.Y + 6, Math.Min(artRect.Width - 12, badgeSz.Width + 10), 18);
+            using (GraphicsPath bp = ThemeModule.GetResponsiveRoundedPath(badgeRect, 4))
+            using (SolidBrush bb = new(Color.FromArgb(205, 11, 11, 15)))
+            using (Pen bpen = new(Color.FromArgb(140, GetLauncherAccent(Game.Launcher)), 1f))
+            {
+                g.FillPath(bb, bp);
+                g.DrawPath(bpen, bp);
+            }
+            TextRenderer.DrawText(g, badge, badgeFont, badgeRect, ROPalette.TextPrimary,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+
+            g.Restore(state);
+
+            Rectangle titleRect = new(8, artRect.Bottom + 6, Width - 16, 32);
+            using Font titleFont = new("Segoe UI", 8.75F, FontStyle.Bold);
+            TextRenderer.DrawText(g, Game.Name, titleFont, titleRect, ROPalette.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+            Rectangle metaRect = new(8, Height - 20, Width - 16, 14);
+            using Font metaFont = new("Segoe UI", 7.25F, FontStyle.Regular);
+            string meta = Game.Engine == GameEngineType.Generic
+                ? Game.ExecutableName
+                : $"{Game.Engine}  •  {Game.ExecutableName}";
+            TextRenderer.DrawText(g, meta, metaFont, metaRect, ROPalette.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+            Color borderColor = _selected
+                ? ROPalette.AccentRustBright
+                : (_hovered ? ROPalette.BorderFocus : ROPalette.BorderSubtle);
+            float borderWidth = _selected ? 2f : 1f;
+            using Pen borderPen = new(borderColor, borderWidth);
+            g.DrawPath(borderPen, cardPath);
+        }
+
+        private static void DrawImageSmartFit(Graphics g, Image img, Rectangle dest)
+        {
+            float srcRatio = img.Width / (float)Math.Max(1, img.Height);
+            float dstRatio = dest.Width / (float)Math.Max(1, dest.Height);
+            float ratioDiff = Math.Max(srcRatio / dstRatio, dstRatio / srcRatio);
+
+            using var attrs = new System.Drawing.Imaging.ImageAttributes();
+            attrs.SetWrapMode(WrapMode.TileFlipXY);
+
+            if (ratioDiff <= 1.25f)
+            {
+                DrawImageCover(g, img, dest, attrs);
+                return;
+            }
+
+            DrawImageCover(g, img, dest, attrs);
+            using (SolidBrush dimOverlay = new(Color.FromArgb(175, 10, 10, 16)))
+                g.FillRectangle(dimOverlay, dest);
+
+            Rectangle fitRect = ComputeContainRect(img.Width, img.Height, dest);
+            g.DrawImage(img, fitRect, 0, 0, img.Width, img.Height, GraphicsUnit.Pixel, attrs);
+        }
+
+        private static void DrawImageCover(Graphics g, Image img, Rectangle dest, System.Drawing.Imaging.ImageAttributes attrs)
+        {
+            float srcRatio = img.Width / (float)Math.Max(1, img.Height);
+            float dstRatio = dest.Width / (float)Math.Max(1, dest.Height);
+
+            float srcX = 0f, srcY = 0f, srcW = img.Width, srcH = img.Height;
+            if (srcRatio > dstRatio)
+            {
+                srcW = img.Height * dstRatio;
+                srcX = (img.Width - srcW) / 2f;
+            }
+            else
+            {
+                srcH = img.Width / dstRatio;
+                srcY = (img.Height - srcH) / 2f;
+            }
+
+            g.DrawImage(img, dest, srcX, srcY, srcW, srcH, GraphicsUnit.Pixel, attrs);
+        }
+
+        private static Rectangle ComputeContainRect(int srcWidth, int srcHeight, Rectangle dest)
+        {
+            float scale = Math.Min(
+                dest.Width / (float)Math.Max(1, srcWidth),
+                dest.Height / (float)Math.Max(1, srcHeight));
+
+            int w = Math.Max(1, (int)Math.Round(srcWidth * scale));
+            int h = Math.Max(1, (int)Math.Round(srcHeight * scale));
+            int x = dest.X + (dest.Width - w) / 2;
+            int y = dest.Y + (dest.Height - h) / 2;
+            return new Rectangle(x, y, w, h);
+        }
+
+        private static Color GetLauncherAccent(GameLauncherSource launcher) => launcher switch
+        {
+            GameLauncherSource.Steam => Color.FromArgb(66, 153, 225),
+            GameLauncherSource.Epic => Color.FromArgb(200, 200, 212),
+            GameLauncherSource.EaApp => Color.FromArgb(244, 63, 94),
+            GameLauncherSource.Gog => Color.FromArgb(168, 85, 247),
+            GameLauncherSource.Xbox => Color.FromArgb(16, 185, 129),
+            GameLauncherSource.BattleNet => Color.FromArgb(56, 189, 248),
+            GameLauncherSource.Ubisoft => Color.FromArgb(99, 102, 241),
+            _ => ROPalette.AccentRust
+        };
+
+        private static string GetInitials(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "?";
+            string[] parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2)
+                return $"{char.ToUpperInvariant(parts[0][0])}{char.ToUpperInvariant(parts[1][0])}";
+            return name.Length >= 2 ? name[..2].ToUpperInvariant() : name.ToUpperInvariant();
         }
     }
 

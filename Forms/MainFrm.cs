@@ -10,6 +10,7 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -38,6 +39,11 @@ namespace Overcapped_Optimizer
         private GUI.ROTextBox? _capturingTextBox;
         private GUI.ROModernButton? _capturingButton;
         private string _capturePreviousText = string.Empty;
+        private const uint MSGFLT_ALLOW = 1;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool ChangeWindowMessageFilterEx(
+            IntPtr hWnd, uint msg, uint action, IntPtr pChangeFilterStruct);
 
         public MainFrm()
         {
@@ -659,7 +665,7 @@ namespace Overcapped_Optimizer
                     AppSettings.Current.Games.Add(found);
                     added++;
                 }
-                else if (string.IsNullOrWhiteSpace(existing.LauncherAppId) && !string.IsNullOrWhiteSpace(found.LauncherAppId))
+                else if (!string.IsNullOrWhiteSpace(found.LauncherAppId) && (string.IsNullOrWhiteSpace(existing.LauncherAppId) || (existing.Launcher == GameLauncherSource.Epic && !existing.LauncherAppId.Contains(':'))))
                 {
                     existing.LauncherAppId = found.LauncherAppId;
                 }
@@ -675,6 +681,26 @@ namespace Overcapped_Optimizer
                 "Game Scanner",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
+        }
+
+        private void btnGameCollection_Click(object? sender, EventArgs e)
+        {
+            using var dlg = new GameCollectionDlg(ActiveGame?.Id);
+            if (dlg.ShowDialog(this) == DialogResult.OK)
+            {
+                string? targetId = dlg.SelectedGame?.Id ?? AppSettings.Current.ActiveGameId;
+                if (dlg.SelectedGame != null)
+                {
+                    AppSettings.Current.ActiveGameId = dlg.SelectedGame.Id;
+                    AppSettings.Save();
+                }
+
+                RefreshGameDropdown(targetId);
+            }
+            else if (dlg.LibraryModified)
+            {
+                RefreshGameDropdown(AppSettings.Current.ActiveGameId);
+            }
         }
 
         private void btnAddManualGame_Click(object? sender, EventArgs e)
@@ -1783,6 +1809,31 @@ namespace Overcapped_Optimizer
 
             TopMost = false;
             Opacity = 1.0;
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+
+            if (Program.WM_SHOW_EXISTING_INSTANCE != 0)
+            {
+                try
+                {
+                    ChangeWindowMessageFilterEx(Handle, Program.WM_SHOW_EXISTING_INSTANCE, MSGFLT_ALLOW, IntPtr.Zero);
+                }
+                catch { }
+            }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (Program.WM_SHOW_EXISTING_INSTANCE != 0 && (uint)m.Msg == Program.WM_SHOW_EXISTING_INSTANCE)
+            {
+                TrayHandler.ShowFormFromTray();
+                return;
+            }
+
+            base.WndProc(ref m);
         }
     }
 }

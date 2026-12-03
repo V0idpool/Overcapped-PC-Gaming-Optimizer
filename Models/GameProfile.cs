@@ -18,7 +18,8 @@ namespace Overcapped_Optimizer.Models
         Gog = 3,
         Xbox = 4,
         BattleNet = 5,
-        EaApp = 6
+        EaApp = 6,
+        Ubisoft = 7
     }
 
     public enum AutoOptimizeOverride
@@ -55,6 +56,7 @@ namespace Overcapped_Optimizer.Models
         public int MenuFpsLimit { get; set; } = 60;
         public int ScreenMode { get; set; } = 1;
         public string LauncherAppId { get; set; } = string.Empty;
+        public string CustomCoverPath { get; set; } = string.Empty;
 
         public string ProcessNameWithoutExtension =>
             string.IsNullOrWhiteSpace(ExecutableName)

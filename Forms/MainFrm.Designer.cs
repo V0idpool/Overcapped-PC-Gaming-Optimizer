@@ -250,6 +250,8 @@ namespace Overcapped_Optimizer
             supportToolStripMenuItem = new ToolStripMenuItem();
             flushRamToolStripMenuItem = new ToolStripMenuItem();
             minimizeToTrayToolStripMenuItem = new ToolStripMenuItem();
+            btnGameCollection = new ROModernButton();
+            gameCollectionToolStripMenuItem = new ToolStripMenuItem();
             roThemeContainer1.SuspendLayout();
             pnlContent.SuspendLayout();
             pnlAbout.SuspendLayout();
@@ -512,6 +514,7 @@ namespace Overcapped_Optimizer
             grpGameLibrary.Controls.Add(btnAddManualGame);
             grpGameLibrary.Controls.Add(btnRemoveGame);
             grpGameLibrary.Controls.Add(lblSelectedGameMeta);
+            grpGameLibrary.Controls.Add(btnGameCollection);
             grpGameLibrary.Font = new Font("Segoe UI", 9.5F);
             grpGameLibrary.Location = new Point(16, 12);
             grpGameLibrary.Name = "grpGameLibrary";
@@ -531,7 +534,7 @@ namespace Overcapped_Optimizer
             gameDropdown.ItemHeight = 26;
             gameDropdown.Location = new Point(14, 48);
             gameDropdown.Name = "gameDropdown";
-            gameDropdown.Size = new Size(344, 32);
+            gameDropdown.Size = new Size(262, 32);
             gameDropdown.TabIndex = 0;
             gameDropdown.SelectedIndexChanged += gameDropdown_SelectedIndexChanged;
             // 
@@ -2948,6 +2951,36 @@ namespace Overcapped_Optimizer
             launchButton1.TabIndex = 13;
             launchButton1.Text = "LAUNCH GAME";
             launchButton1.Click += launchButton1_Click;
+            //
+            // btnGameCollection
+            //
+            btnGameCollection.AccentColor = Color.FromArgb(214, 28, 52);
+            btnGameCollection.BackColor = Color.Transparent;
+            btnGameCollection.CornerRadius = 5;
+            btnGameCollection.Font = new Font("Segoe UI", 8.75F, FontStyle.Bold);
+            btnGameCollection.ForeColor = Color.FromArgb(242, 242, 246);
+            btnGameCollection.IsPrimaryAction = false;
+            btnGameCollection.Location = new Point(282, 48);
+            btnGameCollection.Name = "btnGameCollection";
+            btnGameCollection.Size = new Size(96, 32);
+            btnGameCollection.TabIndex = 1;
+            btnGameCollection.Text = "Collection...";
+            btnGameCollection.Click += btnGameCollection_Click;
+            //
+            // btnScanGames
+            //
+            btnScanGames.Location = new Point(384, 48);
+            btnScanGames.Size = new Size(94, 32);
+            //
+            // btnAddManualGame
+            //
+            btnAddManualGame.Location = new Point(484, 48);
+            btnAddManualGame.Size = new Size(90, 32);
+            //
+            // btnRemoveGame
+            //
+            btnRemoveGame.Location = new Point(580, 48);
+            btnRemoveGame.Size = new Size(79, 32);
             // 
             // navHotkeys
             // 
@@ -2978,7 +3011,7 @@ namespace Overcapped_Optimizer
             // 
             // fileToolStripMenuItem
             // 
-            fileToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { scanGamesToolStripMenuItem, addGameToolStripMenuItem, openPacksToolStripMenuItem, packBuilderToolStripMenuItem, revertAllOptimizationsToolStripMenuItem, toolStripSeparator1, exitToolStripMenuItem1 });
+            fileToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { gameCollectionToolStripMenuItem, scanGamesToolStripMenuItem, addGameToolStripMenuItem, openPacksToolStripMenuItem, packBuilderToolStripMenuItem, revertAllOptimizationsToolStripMenuItem, toolStripSeparator1, exitToolStripMenuItem1 });
             fileToolStripMenuItem.Name = "fileToolStripMenuItem";
             fileToolStripMenuItem.Size = new Size(37, 22);
             fileToolStripMenuItem.Text = "File";
@@ -3369,5 +3402,7 @@ namespace Overcapped_Optimizer
         private Label lblHkHint;
         private ROModernButton btnSaveHotkeys;
         private ROModernButton btnResetHotkeys;
+        private ROModernButton btnGameCollection;
+        private ToolStripMenuItem gameCollectionToolStripMenuItem;
     }
 }
